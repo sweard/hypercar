@@ -1502,6 +1502,22 @@ private fun HeadUnitSection(target: ProjectionTarget, connected: Boolean, onOpen
                     style = MaterialTheme.typography.titleLarge)
             }
         }
+        if (target == ProjectionTarget.CarPlay && selection.profile?.id == HeadUnitProfiles.AUDI_MHI2Q_ID) {
+            val fps = SettingsStore.mhi2qClusterFps
+            Text(stringResource(R.string.profile_audi_mhi2q_rate), style = MaterialTheme.typography.bodyMedium)
+            AdaptiveChoiceGroup(
+                options = listOf(15 to "15 FPS", 30 to "30 FPS"),
+                selected = fps, enabled = { !connected },
+                onSelect = {
+                    if (it != fps && !HyperCarRepo.hasCurrentSession) {
+                        SettingsStore.mhi2qClusterFps = it
+                        SettingsRevision.bump()
+                    }
+                },
+            )
+            Text(stringResource(R.string.profile_audi_mhi2q_rate_hint),
+                style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
         if (target == ProjectionTarget.CarPlay && selection.profile?.id == HeadUnitProfiles.AUDI_HCP3_ID) {
             val trial = SettingsStore.hcp3Trial
             AdaptiveChoiceGroup(

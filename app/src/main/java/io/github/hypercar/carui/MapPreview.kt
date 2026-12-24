@@ -212,12 +212,48 @@ object MapPreview {
         }
     }
     private data class CardTouch(val gesture: CardGesture, val event: MotionEvent)
+    private data class WheelZoom(val map: InstrumentMapSource.Binding, val page: CarTouchPage.Stamp,
+                                 val direction: Int, val at: Long)
+    // A new detent replaces an unsent one instead of replaying a backlog on the next page.
+    private val wheelZoom = Channel<WheelZoom>(Channel.CONFLATED)
+
+    private fun acceptsZoom(zoom: WheelZoom): Boolean {
+        val map = zoom.map
+        return map.displayId > 0 && HyperCarRepo.mhi2qClusterFps != 0 &&
+            map === currentInstrumentMap() && MapController.touchPageStamp() == zoom.page &&
+            zoom.page.map == (map.presentation == MapPresentation.FULLSCREEN) &&
+            !MapController.mapPausedForLock && !CarReceiverUi.state.value.limits.blockMapApp &&
+            SystemClock.uptimeMillis() - zoom.at in 0..450
+    }
+
+    internal fun queueMhi2qZoom(direction: Int): Boolean {
+        if (direction !in 0..1) return false
+        val zoom = WheelZoom(currentInstrumentMap() ?: return false, MapController.touchPageStamp(),
+            direction, SystemClock.uptimeMillis())
+        return acceptsZoom(zoom) && wheelZoom.trySend(zoom).isSuccess
+    }
+
     private val cardTouches = Channel<CardTouch>(Channel.UNLIMITED)
     private val queuedTouches = java.util.concurrent.atomic.AtomicInteger()
     private var injectedTouch: CardTouch? = null
     private var touchLogs = 0
 
     init {
+        scope.launch {
+            for (zoom in wheelZoom) {
+                try {
+                    fun applyZoom() = acceptsZoom(zoom) && SystemClock.uptimeMillis() - zoom.at <= 150 &&
+                        Mhi2qZoom.run(zoom.map, zoom.direction) { acceptsZoom(zoom) }
+                    val sent = if (zoom.page.map) MapController.zoomWhenIdle(::applyZoom)
+                        else lock.withLock { injectedTouch == null && queuedTouches.get() == 0 && applyZoom() }
+                    HyperCarRepo.log("MHI2Q: zoom direction=${zoom.direction} display=${zoom.map.displayId} sent=$sent")
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (e: Exception) {
+                    HyperCarRepo.log("MHI2Q: zoom failed ${e.javaClass.simpleName}")
+                }
+            }
+        }
         // One reader preserves DOWN/MOVE/UP ordering; the same mutex serializes input with
         // display resize, fullscreen handoff and disconnect, all off the UI thread.
         scope.launch {

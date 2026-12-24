@@ -153,6 +153,38 @@ pub(crate) fn bmw_initial_urls(info: &Value) -> String {
     format!("IC.initialURL={} Stage.initialURL={}", initial(info, BMW_IC_UUID), initial(info, BMW_STAGE_UUID))
 }
 
+const MHI2Q_IC: &str = "C1057E12-A0D1-4E20-B0C0-1057E12A0D10";
+
+// The connection still uses HyperCar's generic wire profile. Only opt in via the
+// selected Android session, never by a receiver-supplied product name.
+fn mhi2q_fps() -> i32 {
+    crate::TRANSCODER_BRIDGE.read().clone().and_then(|bridge| crate::with_env(|env|
+        env.call_method(bridge.as_obj(), "mhi2qClusterFps", "()I", &[])?.i()))
+        .filter(|fps| matches!(fps, 15 | 30)).unwrap_or(0)
+}
+
+fn mhi2q_legacy_main(displays: &[Value]) -> bool {
+    // A missing key is allowed for stock210. A malformed type or conflicting
+    // UUID, extra screen, empty ID or duplicate ID remains a hard rejection.
+    if displays.len() != 2 { return false; }
+    let Some(main) = displays.iter().find(|d| d.get("type").is_none()) else { return false; };
+    // luka-dev places both keys in the same object for AirPlay and CarKit.
+    // Check every uid explicitly, as the generic AirPlay reader ignores this alias.
+    let consistent = |d: &Value, id: &str| d.as_dict().is_some_and(|fields|
+        fields.iter().filter(|(k,_)| k.as_str() == Some("uid"))
+            .all(|(_,v)| uuid_text(Some(v)).is_some_and(|s| same_uuid(&s,id))));
+    let Some(uuid) = display_uuid(main) else { return false; };
+    consistent(main, &uuid) && !same_uuid(&uuid, MHI2Q_IC) && crate::receiver_ui::validate_screen_uuid(&uuid).is_ok() &&
+        displays.iter().any(|d| display_kind(d) == Some(111) && consistent(d, MHI2Q_IC) &&
+            display_uuid(d).is_some_and(|id| same_uuid(&id, MHI2Q_IC)))
+}
+
+fn self_map_rate(uuid: &str, bmw: bool, peer_max: i32, mhi2q: i32) -> i32 {
+    let limit = if bmw || same_uuid(uuid, BMW_IC_UUID) ||
+        (same_uuid(uuid, MHI2Q_IC) && mhi2q == 30) { 30 } else { 15 };
+    peer_max.clamp(1, limit)
+}
+
 impl Display {
     #[cfg(test)]
     pub(crate) fn declared(info: &Value) -> Option<Self> {
@@ -164,9 +196,17 @@ impl Display {
         Self::inspect_candidates(info, |_, _, _| {})
     }
 
-    fn inspect_candidates(info: &Value, mut inspect: impl FnMut(usize, &Value, Result<&Self, &str>)) -> Vec<Self> {
+    fn inspect_candidates(info: &Value, inspect: impl FnMut(usize, &Value, Result<&Self, &str>)) -> Vec<Self> {
+        Self::inspect_for_session(info, inspect, mhi2q_fps)
+    }
+
+    fn inspect_for_session(info: &Value, mut inspect: impl FnMut(usize, &Value, Result<&Self, &str>),
+                           selected_fps: impl FnOnce() -> i32) -> Vec<Self> {
         let Some(displays) = info.get("displays").and_then(Value::as_array) else { return Vec::new(); };
         let has_main = displays.iter().any(|d| matches!(display_kind(d), Some(110 | 0)) && display_uuid(d).is_some());
+        let legacy = !has_main && mhi2q_legacy_main(displays) && selected_fps() > 0;
+        if legacy { crate::emit_log("MHI2Q: accepted stock210 main UUID without type"); }
+        let has_main = has_main || legacy;
         displays.iter().filter(|d| display_kind(d) == Some(111)).enumerate().filter_map(|(index, d)| {
             let candidate = if has_main { Self::parse(info, displays, d) } else { Err("main_display_uuid_unavailable") };
             inspect(index, d, candidate.as_ref().map_err(|reason| *reason));
@@ -910,6 +950,37 @@ impl Ingress {
         Some(true)
     }
 
+    fn zoom_grant(&self, received_at: Instant) -> Option<Arc<AtomicBool>> {
+        let state = self.state.lock();
+        let IngressState::Active { uuids, since, request, .. } = &*state else { return None; };
+        let current = request.borrow();
+        if received_at < *since || request.is_closed() || !current.has_live_grant() ||
+            current.grant_since.is_some_and(|start| received_at < start) ||
+            !same_uuid(uuids.get(current.display_index?)?, MHI2Q_IC) { return None; }
+        current.grant.clone()
+    }
+
+    pub(crate) fn zoom(&self, command: &Value, received_at: Instant) -> Result<(), (u16, &'static str)> {
+        self.zoom_with(command, received_at, |direction| {
+            let bridge = crate::TRANSCODER_BRIDGE.read().clone();
+            bridge.and_then(|bridge| crate::with_env(|env|
+                env.call_method(bridge.as_obj(), "mhi2qZoom", "(I)Z", &[direction.into()])?.z())) == Some(true)
+        })
+    }
+
+    fn zoom_with(&self, command: &Value, received_at: Instant, enqueue: impl FnOnce(i32) -> bool)
+        -> Result<(), (u16, &'static str)> {
+        let bad = (400, "Bad Request");
+        let unsupported = (501, "Not Implemented");
+        let target = crate::receiver_ui::display_target(command).map_err(|_| bad)?.ok_or(bad)?;
+        if !same_uuid(&target, MHI2Q_IC) { return Err(unsupported); }
+        let direction = command.get("params").and_then(|p| p.get("zoomDirection"))
+            .and_then(Value::as_int).filter(|d| matches!(d, 0 | 1)).ok_or(bad)? as i32;
+        let grant = self.zoom_grant(received_at).ok_or(unsupported)?;
+        // Never hold the session/selection locks across a callback into Android.
+        if grant.load(Ordering::Acquire) && enqueue(direction) { Ok(()) } else { Err(unsupported) }
+    }
+
     pub(crate) fn update_area(&self, params: &Value, received_at: Instant) -> Option<bool> {
         let uuid = uuid_text(params.get("uuid"))?;
         self.change_view(&uuid, |view| {
@@ -1108,8 +1179,11 @@ impl Commands {
             // Never exceed the receiver's declared /info maxFPS; keep the conservative default when undeclared.
             if self_drawn {
                 if let Some(peer_max) = d.declared_max_fps {
-                    let limit = if d.bmw_instrument || same_uuid(&d.uuid, BMW_IC_UUID) { 30 } else { 15 };
-                    d.encoder_fps = peer_max.clamp(1, limit);
+                    let selected = if same_uuid(&d.uuid, MHI2Q_IC) { mhi2q_fps() } else { 0 };
+                    d.encoder_fps = self_map_rate(&d.uuid, d.bmw_instrument, peer_max, selected);
+                    if selected > 0 {
+                        crate::emit_log(&format!("MHI2Q: cluster requested={selected} peer={peer_max} fps={}", d.encoder_fps));
+                    }
                 }
             }
             d
@@ -3357,6 +3431,67 @@ mod tests {
             assert_eq!(wrong_size.len(),2);
             assert!(wrong_size.iter().all(|d| d.suggest_urls.is_empty()));
         }
+    }
+
+    #[test]
+    fn mhi2q_legacy_main_requires_an_unambiguous_pair() {
+        let main = |id: &str| Value::dict(vec![("uuid",Value::str(id))]);
+        let ic = || display(111, MHI2Q_IC);
+        assert!(mhi2q_legacy_main(&[main(MAIN), ic()]));
+        assert!(!mhi2q_legacy_main(&[main(MAIN), display(111,AUX)]));
+        assert!(!mhi2q_legacy_main(&[main(MHI2Q_IC), ic()]));
+        assert!(!mhi2q_legacy_main(&[main("bad"), ic()]));
+        assert!(!mhi2q_legacy_main(&[main(MAIN), main(AUX), ic()]));
+        assert!(!mhi2q_legacy_main(&[display(333,MAIN), ic()]));
+        assert!(!mhi2q_legacy_main(&[Value::dict(vec![("uuid",Value::str(MAIN)),("uid",Value::str(AUX))]),ic()]));
+        let panel = |uid: &str| Value::dict(vec![("uuid",Value::str(MHI2Q_IC)),("uid",Value::str(uid)),
+            ("type",Value::int(111)),("widthPixels",Value::int(1440)),("heightPixels",Value::int(542)),
+            ("initialURL",Value::str("maps:/car/instrumentcluster/map")),("maxFPS",Value::int(30))]);
+        assert!(!mhi2q_legacy_main(&[main(MAIN), panel(AUX)]));
+        let actual = Value::dict(vec![("displays",Value::array(vec![
+            Value::dict(vec![("uuid",Value::str(MAIN)),("uid",Value::str(MAIN))]), panel(MHI2Q_IC)]))]);
+        let parsed = Display::inspect_for_session(&actual, |_,_,_| {}, || 30);
+        assert_eq!(parsed.len(),1);
+        assert_eq!(parsed[0].uuid, MHI2Q_IC);
+        assert!(parsed[0].initial_map.is_some());
+        // Without an Android MHI2Q session, the exception is disabled.
+        assert!(declared(vec![main(MAIN), ic()]).is_none());
+    }
+
+    #[test]
+    fn mhi2q_rate_is_bounded_by_peer_and_selection() {
+        assert_eq!(self_map_rate(MHI2Q_IC,false,30,30),30);
+        assert_eq!(self_map_rate(MHI2Q_IC,false,60,30),30);
+        assert_eq!(self_map_rate(MHI2Q_IC,false,20,30),20);
+        assert_eq!(self_map_rate(MHI2Q_IC,false,30,15),15);
+        assert_eq!(self_map_rate(MHI2Q_IC,false,30,0),15);
+        assert_eq!(self_map_rate(AUX,false,30,30),15);
+        assert_eq!(self_map_rate(BMW_IC_UUID,false,30,0),30);
+    }
+
+    #[test]
+    fn mhi2q_zoom_rejects_wrong_screen_stale_and_retired_requests() {
+        let ingress = Ingress::default();
+        let now = Instant::now();
+        let cmd = |id: &str, dir: i64| Value::dict(vec![("params",Value::dict(vec![
+            ("uuid",Value::str(id)),("zoomDirection",Value::int(dir))]))]);
+        assert_eq!(ingress.zoom(&cmd(MHI2Q_IC,2),now).unwrap_err().0,400);
+        assert_eq!(ingress.zoom(&cmd(MAIN,0),now).unwrap_err().0,501);
+        assert!(ingress.zoom_grant(now).is_none());
+        let grant = Arc::new(AtomicBool::new(true));
+        let _rx = ingress.attach(MHI2Q_IC.into(), now, Request {grant: Some(grant.clone()), grant_since: Some(now), ..Default::default()});
+        assert!(ingress.zoom_grant(now).is_some());
+        for dir in [0,1] {
+            let mut observed = None;
+            assert!(ingress.zoom_with(&cmd(MHI2Q_IC,dir),now,|d| { observed = Some(d); true }).is_ok());
+            assert_eq!(observed,Some(dir as i32));
+        }
+        assert!(ingress.zoom_with(&cmd(MHI2Q_IC,1),now,|_| false).is_err());
+        assert!(ingress.zoom_grant(now-Duration::from_millis(1)).is_none());
+        grant.store(false, Ordering::Release);
+        assert!(ingress.zoom_grant(now).is_none());
+        ingress.disable();
+        assert!(ingress.zoom_grant(now).is_none());
     }
 
     fn aux() -> Display { declared(vec![display(111,AUX),display(110,MAIN)]).unwrap() }

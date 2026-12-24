@@ -1,10 +1,12 @@
-# HyperCar
+# HyperCar MHI2Q
 
 **简体中文** · [English](README.en.md)
 
+> **Audi MHI2Q 实验版** · 这个 fork 基于 [fw867/hypercar v0.1.0.718](https://github.com/fw867/hypercar/tree/v0.1.0.718)，为使用 luka-dev 无线 CarPlay 的奥迪 MHI2Q 增加连接档案、仪表地图兼容处理、15/30 FPS 选择和方向盘左滚轮缩放。包名为 `io.github.hypercar.zole`。实车效果待验证。[查看构建、设置与测试说明](MHI2Q.md)
+
 HyperCar 可以把 Android 手机上的地图、音乐和应用投到[无线 CarPlay 车机](#首次连接-carplay)、[局域网浏览器](#浏览器投屏)或[雅迪仪表](#雅迪仪表投屏)。车机和雅迪仪表可使用 HyperCar 自绘界面，也可投出手机自带的小米 CarWith、OPPO / 真我 Car+ 或系统 CarLife+ 界面。浏览器使用自绘界面。
 
-[官网](https://hypercar.cc/) · [下载 APK](https://github.com/fw867/hypercar/releases/latest) · [Wiki 使用指南](https://github.com/fw867/hypercar/wiki) · [反馈问题](https://github.com/fw867/hypercar/issues)
+[官网](https://hypercar.cc/) · [下载上游官方 APK](https://github.com/fw867/hypercar/releases/latest) · [Wiki 使用指南](https://github.com/fw867/hypercar/wiki) · [反馈问题](https://github.com/fw867/hypercar/issues)
 
 ![HyperCar 自绘车机首页，左侧为应用栏，中间为地图，右侧为音乐播放卡片](docs/images/carui-home-redacted.png)
 

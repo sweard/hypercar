@@ -657,6 +657,10 @@ object HyperCarRepo {
 
     /** 当前车机档案（设置里可切换；每次连接重新读取）。 */
     @Volatile private var sessionProfile: HeadUnitProfile? = null
+    // Zero keeps the stock receiver policy, even when a profile was changed between sessions.
+    internal val mhi2qClusterFps: Int get() =
+        if (sessionLive.get() && sessionProfile?.id == HeadUnitProfiles.AUDI_MHI2Q_ID)
+            SettingsStore.mhi2qClusterFps else 0
     internal fun isBmwId85CallSession(): Boolean = sessionLive.get() && sessionProfile?.id == HeadUnitProfiles.BMW_ID85.id
     private val headUnitProfile: HeadUnitProfile
         get() = sessionProfile ?: HeadUnitProfiles.current().withConnectionSettings()
@@ -4571,7 +4575,11 @@ object HyperCarRepo {
                     val candidatePorts = if (mdnsEndpoint != null) {
                         listOf(mdnsEndpoint.port)
                     } else if (haveEndpoint) {
-                        listOfNotNull(endpoint.airPlayPort, candidate.fallbackPort).distinct()
+                        val reported = listOfNotNull(endpoint.airPlayPort, candidate.fallbackPort)
+                        if (headUnit.id == HeadUnitProfiles.AUDI_MHI2Q_ID && !candidate.singleDiscoveryDial &&
+                            (endpoint.fromInvite || endpoint.gateway != null)) {
+                            (reported + headUnit.gatewayPorts(GATEWAY_FALLBACK_PORT)).distinct()
+                        } else reported.distinct()
                     } else {
                         headUnit.fallbackAirplayPorts.distinct().ifEmpty { listOf(7000) }
                     }
@@ -6915,7 +6923,7 @@ object HyperCarRepo {
     /** 兜底：拿当前默认网络（连上车机热点但静默路径失败时，Android 可能仍选蜂窝）。 */
 
     /**
-     * 「网关兜底」：iAP2 没给出可连的 AirPlay 地址时，拿当前 Wi-Fi 的默认网关 + 7000 端口当端点。
+     * 「网关兜底」：iAP2 没给出可连的 AirPlay 地址时，按当前档案选择车机 Wi-Fi 网关端口。
      *
      * 两种场景都要覆盖：
      *  - **已拿到 0x5703、也已入网**，但车机没下发 0x4301（真车等 ctrl 邀请超时/邀请失败）——
@@ -6929,15 +6937,16 @@ object HyperCarRepo {
     ): CarPlayEndpoint? {
         if (seen?.sourceIsCurrent == false || headUnitProfile.requireAirplayActivation || hotspotHandoff.discoveryToken() == null) return null
         val gateway = wifiGateway(context) ?: return null
+        val firstPort = headUnitProfile.gatewayPorts(GATEWAY_FALLBACK_PORT).first()
         log(
             "SESSION: 车机未给可用 AirPlay 地址" +
                 (if (seen?.ssid.isNullOrEmpty()) "" else "（已拿到热点凭据 ssid=${seen?.ssid}）") +
-                "——尝试网关兜底 $gateway:7000",
+                "——尝试网关兜底 $gateway:$firstPort",
         )
         return CarPlayEndpoint(
             ssid = seen?.ssid,
             passphrase = seen?.passphrase,
-            airPlayPort = 7000,
+            airPlayPort = firstPort,
             deviceIdentifier = seen?.deviceIdentifier,
             publicKeyHex = seen?.publicKeyHex,
             sourceVersion = seen?.sourceVersion,
@@ -7108,23 +7117,25 @@ object HyperCarRepo {
                     ?.hostAddress
                     ?: continue
             if (!gateway.contains('.') || gateway.contains(':') || gateway == "0.0.0.0") continue
-            val reachable =
+            val ports = headUnitProfile.gatewayPorts(GATEWAY_FALLBACK_PORT)
+            val port = ports.firstOrNull { candidate ->
                 runCatching {
                     cm.bindProcessToNetwork(network)
                     java.net.Socket().use { socket ->
                         socket.connect(
-                            java.net.InetSocketAddress(gateway, GATEWAY_FALLBACK_PORT),
+                            java.net.InetSocketAddress(gateway, candidate),
                             GATEWAY_PROBE_TIMEOUT_MILLIS.toInt(),
                         )
                     }
                 }.isSuccess
-            if (reachable) {
+            }
+            if (port != null) {
                 boundNetwork = network
-                log("WIFI: ✓ \"$ssid\" 的网关 $gateway:$GATEWAY_FALLBACK_PORT 可连——直接当车机热点继续（不等 0x4301）")
+                log("WIFI: ✓ \"$ssid\" 的网关 $gateway:$port 可连——直接当车机热点继续（不等 0x4301）")
                 return CarPlayEndpoint(
                     ssid = ssid,
                     passphrase = null,
-                    airPlayPort = GATEWAY_FALLBACK_PORT,
+                    airPlayPort = port,
                     deviceIdentifier = null,
                     publicKeyHex = null,
                     sourceVersion = null,
@@ -7132,7 +7143,7 @@ object HyperCarRepo {
                     gateway = gateway,
                 )
             }
-            log("WIFI: \"$ssid\" 的网关 $gateway:$GATEWAY_FALLBACK_PORT 无响应——继续等车机 0x4301")
+            log("WIFI: \"$ssid\" 的网关 $gateway 端口 $ports 无响应——继续等车机 0x4301")
         }
         // 全部失败：把进程网络恢复原状（别一直绑在一块无外网的 WiFi 上）
         runCatching { cm.bindProcessToNetwork(previous) }
@@ -8696,7 +8707,8 @@ object HyperCarRepo {
                 if (requireActivation) return null
                 val gateway = linkProperties()?.routes?.asSequence()?.filter { it.isDefaultRoute && it.hasGateway() }
                     ?.mapNotNull { it.gateway as? java.net.Inet4Address }?.firstOrNull() ?: return null
-                return LegacyWifiAirplayFallback.gatewayEndpoint(credentials, gateway, GATEWAY_FALLBACK_PORT)
+                return LegacyWifiAirplayFallback.gatewayEndpoint(credentials, gateway,
+                    headUnitProfile.gatewayPorts(GATEWAY_FALLBACK_PORT).first())
             }
             val hostsKnown = hotspotHosts().isNotEmpty()
             val policy = LegacyWifiAirplayFallback.ResponderPolicy.forProfile(discoveryProfile, hostsKnown)

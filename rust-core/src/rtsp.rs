@@ -2707,6 +2707,10 @@ fn validate_inbound_command<'a>(message: &RtspMessage, areas: Option<&'a crate::
     let kind = command.get("type").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or(bad)?;
     let field = |name: &str| command.get(name).or_else(|| command.get("params").and_then(|p| p.get(name)));
     let valid = match kind {
+        "changeMapZoomLevel" => {
+            instrument.ok_or((501, "Not Implemented"))?.zoom(&command, message.received_at)?;
+            return Ok(None);
+        }
         "updateViewArea" => {
             if crate::receiver_ui::display_target(&command).is_err() { return Err(bad); }
             if let Some(valid) = command.get("params").and_then(|p| instrument?.update_area(p, message.received_at)) {

@@ -990,7 +990,7 @@ object CarUiCaster {
         return null
     }
 
-    private val homeComponent get() = "io.github.hypercar/" + CarHomeActivity::class.java.name
+    private val homeComponent get() = io.github.hypercar.BuildConfig.APPLICATION_ID + "/" + CarHomeActivity::class.java.name
 
     private fun homeId(result: String): Int =
         result.takeIf { it.startsWith("OK id=") }?.removePrefix("OK id=")?.substringBefore(' ')?.toIntOrNull() ?: -1

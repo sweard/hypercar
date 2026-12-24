@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.hypercar.bluetooth.CarTargetPolicy
 import io.github.hypercar.headunit.Hcp3Trial
+import io.github.hypercar.headunit.HeadUnitProfiles
 import io.github.hypercar.net.PhoneIdentitySnapshot
 import io.github.hypercar.session.PairingEvidence
 import io.github.hypercar.yadea.YadeaSettings
@@ -177,10 +178,17 @@ object SettingsStore {
         get() = p().getBoolean("screen_resource_lifecycle", false)
         set(v) = p().edit().putBoolean("screen_resource_lifecycle", v).apply()
 
-    /** 选中的车机档案 id（见 `headunit/HeadUnitProfile.kt`）；默认宝马 iD8.5。 */
+    /** 选中的车机档案 id（见 `headunit/HeadUnitProfile.kt`）；此测试包默认 Audi MHI2Q。 */
     var headUnitProfileId: String
-        get() = p().getString(KEY_HEAD_UNIT, "bmw_id85") ?: "bmw_id85"
+        get() = p().getString(KEY_HEAD_UNIT, null) ?: HeadUnitProfiles.AUDI_MHI2Q_ID
         set(v) = p().edit().putString(KEY_HEAD_UNIT, v).apply()
+
+    var mhi2qClusterFps: Int
+        get() = if (p().getInt("mhi2q_cluster_fps", 15) == 30) 30 else 15
+        set(value) {
+            require(value == 15 || value == 30)
+            p().edit().putInt("mhi2q_cluster_fps", value).apply()
+        }
 
     var hcp3Trial: Hcp3Trial
         get() {

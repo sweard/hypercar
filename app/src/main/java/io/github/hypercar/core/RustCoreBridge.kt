@@ -129,6 +129,8 @@ object RustCoreBridge {
     external fun nativeFlushMediaDiagnosticsForExport()
 
     fun clusterMapAvailable(w: Int, h: Int) = ClusterMapEncoder.available(w, h)
+    fun mhi2qClusterFps() = io.github.hypercar.session.HyperCarRepo.mhi2qClusterFps
+    fun mhi2qZoom(direction: Int) = io.github.hypercar.carui.MapPreview.queueMhi2qZoom(direction)
     fun clusterMapCapable() = ClusterMapEncoder.capable()
     fun clusterMapObservation() = ClusterMapEncoder.mapObservation()
     fun clusterMapForegroundEntry() = ClusterMapEncoder.foregroundEntry()

@@ -1,10 +1,12 @@
-# HyperCar
+# HyperCar MHI2Q
 
 [简体中文](README.md) · **English**
 
+> **Experimental Audi MHI2Q fork** · Based on [fw867/hypercar v0.1.0.718](https://github.com/fw867/hypercar/tree/v0.1.0.718). This fork adds a connection profile for luka-dev wireless CarPlay, cluster display compatibility, a choice of 15 or 30 FPS, and left steering wheel roller zoom. The app ID is `io.github.hypercar.zole`. In-car validation is pending. [Build and test guide (Chinese)](MHI2Q.md)
+
 HyperCar brings maps, music, and apps from an Android phone to a [wireless CarPlay head unit](#first-carplay-connection), a [browser on your local network](#browser-projection), or a [Yadea instrument cluster](#yadea-instrument-cluster-projection). On CarPlay and Yadea you can use the HyperCar interface or project Xiaomi CarWith, OPPO or realme Car+, or system CarLife+. Browser projection uses the HyperCar interface.
 
-[Website](https://hypercar.cc/) · [Download APK](https://github.com/fw867/hypercar/releases/latest) · [Wiki guide (Chinese)](https://github.com/fw867/hypercar/wiki) · [Report an issue](https://github.com/fw867/hypercar/issues)
+[Website](https://hypercar.cc/) · [Download upstream APK](https://github.com/fw867/hypercar/releases/latest) · [Wiki guide (Chinese)](https://github.com/fw867/hypercar/wiki) · [Report an issue](https://github.com/fw867/hypercar/issues)
 
 ![HyperCar home screen with the app dock on the left, map in the center and music controls on the right](docs/images/carui-home-redacted.png)
 
