@@ -5,8 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Mhi2qZoomTest {
+    @Test fun optionalKnobUsesOnlyRotation() {
+        assertEquals(0, Mhi2qZoom.knobDirection(CarConsoleKey.NEXT))
+        assertEquals(1, Mhi2qZoom.knobDirection(CarConsoleKey.PREVIOUS))
+        for (key in CarConsoleKey.entries - setOf(CarConsoleKey.NEXT, CarConsoleKey.PREVIOUS))
+            assertNull(Mhi2qZoom.knobDirection(key))
+    }
+
     @Test fun matchesLukaDirectionAndAndroidPointerOrder() {
-        for ((w,h) in listOf(1024 to 480, 456 to 450, 160 to 120)) {
+        for ((w,h) in listOf(923 to 432, 651 to 432, 1024 to 480, 456 to 450, 160 to 120)) {
             for (dir in 0..1) {
                 val f = Mhi2qZoom.frames(w,h,dir)
                 assertEquals(listOf(0,5,2,2,2,2,2,6,1), f.map { it.masked })

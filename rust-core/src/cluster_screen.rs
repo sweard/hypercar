@@ -106,6 +106,8 @@ pub(crate) struct Display {
     initial_other_content: bool,
     suggest_urls: Vec<String>,
     bmw_instrument: bool,
+    // Only a selected MHI2Q self-drawn session opts into continuous capture.
+    mhi2q_live_map: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,7 +288,7 @@ impl Display {
             initial_appearance: crate::receiver_ui::declared_appearance(d),
             encoder_fps: declared_fps.unwrap_or(fps_limit as i32).min(fps_limit as i32),
             declared_max_fps: declared_fps,
-            initial_map, initial_other_content, suggest_urls: suggest_url.into_iter().collect(), bmw_instrument: false,
+            initial_map, initial_other_content, suggest_urls: suggest_url.into_iter().collect(), bmw_instrument: false, mhi2q_live_map: false,
         })
     }
 
@@ -972,13 +974,25 @@ impl Ingress {
         -> Result<(), (u16, &'static str)> {
         let bad = (400, "Bad Request");
         let unsupported = (501, "Not Implemented");
-        let target = crate::receiver_ui::display_target(command).map_err(|_| bad)?.ok_or(bad)?;
-        if !same_uuid(&target, MHI2Q_IC) { return Err(unsupported); }
-        let direction = command.get("params").and_then(|p| p.get("zoomDirection"))
-            .and_then(Value::as_int).filter(|d| matches!(d, 0 | 1)).ok_or(bad)? as i32;
-        let grant = self.zoom_grant(received_at).ok_or(unsupported)?;
+        let reject = |stage: &str, code| {
+            crate::emit_log(&format!("MHI2Q: zoom rx rejected={stage}"));
+            code
+        };
+        let target = crate::receiver_ui::display_target(command).ok().flatten()
+            .ok_or_else(|| reject("uuid", bad))?;
+        if !same_uuid(&target, MHI2Q_IC) { return Err(reject("other_display", unsupported)); }
+        let nested = command.get("params").and_then(|p| p.get("zoomDirection"));
+        let top = command.get("zoomDirection");
+        let parse = |v: &Value| v.as_exact_int().filter(|d| matches!(d, 0 | 1));
+        let direction = nested.or(top).and_then(parse)
+            .filter(|d| top.is_none_or(|v| parse(v) == Some(*d)))
+            .ok_or_else(|| reject("direction", bad))? as i32;
+        let grant = self.zoom_grant(received_at).ok_or_else(|| reject("inactive_grant", unsupported))?;
         // Never hold the session/selection locks across a callback into Android.
-        if grant.load(Ordering::Acquire) && enqueue(direction) { Ok(()) } else { Err(unsupported) }
+        if !grant.load(Ordering::Acquire) { return Err(reject("retired", unsupported)); }
+        let queued = enqueue(direction);
+        crate::emit_log(&format!("MHI2Q: zoom rx direction={direction} queued={queued}"));
+        if queued { Ok(()) } else { Err(unsupported) }
     }
 
     pub(crate) fn update_area(&self, params: &Value, received_at: Instant) -> Option<bool> {
@@ -1181,8 +1195,9 @@ impl Commands {
                 if let Some(peer_max) = d.declared_max_fps {
                     let selected = if same_uuid(&d.uuid, MHI2Q_IC) { mhi2q_fps() } else { 0 };
                     d.encoder_fps = self_map_rate(&d.uuid, d.bmw_instrument, peer_max, selected);
-                    if selected > 0 {
-                        crate::emit_log(&format!("MHI2Q: cluster requested={selected} peer={peer_max} fps={}", d.encoder_fps));
+                    d.mhi2q_live_map = matches!(selected, 15 | 30);
+                    if d.mhi2q_live_map {
+                        crate::emit_log(&format!("MHI2Q: cluster requested={selected} peer={peer_max} fps={} cadence=live", d.encoder_fps));
                     }
                 }
             }
@@ -2391,10 +2406,11 @@ async fn wait_for_next_map_frame(requests: &mut watch::Receiver<Request>, select
     expected_source: Option<(u64, u64)>, sampled_at: tokio::time::Instant) {
     let written = tokio::time::Instant::now();
     // Charge capture, encoding and the socket write to this IC frame. Never accumulate missed ticks.
-    let start = if display.bmw_instrument { sampled_at } else { written };
+    let live = display.bmw_instrument || display.mhi2q_live_map;
+    let start = if live { sampled_at } else { written };
     let next_update = start + Duration::from_nanos(1_000_000_000u64.div_ceil(display.encoder_fps as u64));
     // The IC's moving base map does not require a new maneuver or scene revision.
-    let next_refresh = if display.bmw_instrument { next_update } else { written + Duration::from_secs(1) };
+    let next_refresh = if live { next_update } else { written + Duration::from_secs(1) };
     loop {
         let layout_changed = {
             let current = requests.borrow_and_update();
@@ -3486,6 +3502,13 @@ mod tests {
             assert!(ingress.zoom_with(&cmd(MHI2Q_IC,dir),now,|d| { observed = Some(d); true }).is_ok());
             assert_eq!(observed,Some(dir as i32));
         }
+        for direction in [Value::Real(1.0), Value::int(1)] {
+            let top = Value::dict(vec![("uuid", Value::str(MHI2Q_IC)), ("zoomDirection", direction)]);
+            assert!(ingress.zoom_with(&top,now,|d| d == 1).is_ok());
+        }
+        let ambiguous = Value::dict(vec![("params", cmd(MHI2Q_IC,1).get("params").unwrap().clone()),
+            ("zoomDirection", Value::int(0))]);
+        assert_eq!(ingress.zoom_with(&ambiguous,now,|_| panic!()).unwrap_err().0,400);
         assert!(ingress.zoom_with(&cmd(MHI2Q_IC,1),now,|_| false).is_err());
         assert!(ingress.zoom_grant(now-Duration::from_millis(1)).is_none());
         grant.store(false, Ordering::Release);
@@ -3633,6 +3656,19 @@ mod tests {
         assert_eq!(Offer::Declared(aux()).resolve(&info, &reply).unwrap()[0].encoder_fps, 1);
         let other = Display { uuid: "ba0f617b-aa63-4f5a-97ee-fdb1d85a7170".into(), ..aux() };
         assert!(Offer::Declared(other).resolve(&info, &reply).is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn mhi2q_live_map_uses_sample_clock_without_guidance_changes() {
+        for (fps, capture_ms, live, expected_ms) in [(30, 10, true, 34), (15, 12, true, 67),
+            (30, 55, true, 55), (30, 10, false, 1010)] {
+            let (_tx, mut rx) = watch::channel(Request::default());
+            let display = Display { uuid: MHI2Q_IC.into(), mhi2q_live_map: live, encoder_fps: fps, ..aux() };
+            let start = tokio::time::Instant::now();
+            tokio::time::advance(Duration::from_millis(capture_ms)).await;
+            wait_for_next_map_frame(&mut rx, |_| true, (0, 1), 0, 0, &display, ready_map, Some((1, 0)), start).await;
+            assert_eq!(start.elapsed(), Duration::from_millis(expected_ms));
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -8332,7 +8368,7 @@ mod tests {
         }
         let mut f = Fixture::new(crate::modes::Modes::initial()).await;
         let display = Display { width:64, height:48, safe:[0,0,64,48], background:[0,0,64,48],
-            view_areas:Vec::new(), initial_appearance:(None, None), uuid:AUX.into(), encoder_fps:2, declared_max_fps:None, initial_map:None, initial_other_content:false, suggest_urls:Vec::new(), bmw_instrument:false };
+            view_areas:Vec::new(), initial_appearance:(None, None), uuid:AUX.into(), encoder_fps:2, declared_max_fps:None, initial_map:None, initial_other_content:false, suggest_urls:Vec::new(), bmw_instrument:false, mhi2q_live_map:false };
         let (commands, rx) = test_commands(Instant::now());
         let worker = tokio::spawn(run(vec![display], f.session.clone(), rx, |_, _, _| Some(FixtureMap), ready_map, None, false));
         let request = command(AUX,MAP_URL);
@@ -8388,7 +8424,7 @@ mod tests {
         use tokio::{io::AsyncReadExt, net::{TcpListener, TcpStream}};
         let sample = SAMPLE;
         let display = Display { width:64, height:48, safe:[0,0,64,48], background:[0,0,64,48],
-            view_areas:Vec::new(), initial_appearance:(None, None), uuid:AUX.into(), encoder_fps:2, declared_max_fps:None, initial_map:None, initial_other_content:false, suggest_urls:Vec::new(), bmw_instrument:false };
+            view_areas:Vec::new(), initial_appearance:(None, None), uuid:AUX.into(), encoder_fps:2, declared_max_fps:None, initial_map:None, initial_other_content:false, suggest_urls:Vec::new(), bmw_instrument:false, mhi2q_live_map:false };
         assert!(first_idr(sample, &display));
         assert!(!first_idr(sample, &aux()));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

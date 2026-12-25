@@ -21,10 +21,11 @@ internal object ShellInstrumentMap {
     fun capture(
         context: Context, id: Int, width: Int, height: Int, areaWidth: Int, areaHeight: Int,
         fillBackground: Boolean, cropLeft: Int, pixels: SharedMemory, source: CarWithMapIdentity? = null,
-        provider: MapProvider = MapProvider.AMAP, bound: () -> Boolean,
+        provider: MapProvider = MapProvider.AMAP, cropTop: Int? = null, bound: () -> Boolean,
     ): IntArray? {
         if (id <= 0 || source != null && (source.id != id || source.type != 5)) return null
-        val plan = InstrumentMapCapture.plan(width, height, areaWidth, areaHeight, fillBackground) { cropLeft } ?: return null
+        val plan = InstrumentMapCapture.plan(width, height, areaWidth, areaHeight, fillBackground,
+            topForHeight = cropTop?.let { y -> { _: Int -> y } }) { cropLeft } ?: return null
         // A zero-length reply explicitly retires the requested CarLife+ window. A null
         // reply is just a missed frame (e.g. no pixels yet) and keeps the binding.
         val trackedWindow = source?.windowToken != null

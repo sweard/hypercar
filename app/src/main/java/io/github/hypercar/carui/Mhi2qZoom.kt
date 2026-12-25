@@ -9,6 +9,13 @@ import io.github.hypercar.spike.SpikeShell
 internal object Mhi2qZoom {
     private const val SECOND = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
 
+    // Optional fallback for cars reporting only the console HID. Never steal D-pad or media keys.
+    fun knobDirection(key: CarConsoleKey): Int? = when (key) {
+        CarConsoleKey.NEXT -> 0
+        CarConsoleKey.PREVIOUS -> 1
+        else -> null
+    }
+
     fun frames(width: Int, height: Int, direction: Int): List<CarTouchFrame> {
         if (width < 160 || height < 120 || direction !in 0..1) return emptyList()
         val y = height / 2
@@ -46,7 +53,12 @@ internal object Mhi2qZoom {
         var cancel: CarTouchFrame? = null
         try {
             for (frame in frames) {
-                if (frame.masked == MotionEvent.ACTION_MOVE) SystemClock.sleep(12)
+                // Separate the two contacts and the release across display frames. On a busy
+                // renderer, placing both edges at the same timestamp can collapse the gesture.
+                when (frame.masked) {
+                    MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE,
+                    MotionEvent.ACTION_POINTER_UP -> SystemClock.sleep(16)
+                }
                 if (!valid() || SystemClock.uptimeMillis() - start > 350 || !send(frame)) return false
                 cancel = frame.cancelAfter()
             }

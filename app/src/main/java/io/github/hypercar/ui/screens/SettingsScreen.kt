@@ -1504,7 +1504,7 @@ private fun HeadUnitSection(target: ProjectionTarget, connected: Boolean, onOpen
         }
         if (target == ProjectionTarget.CarPlay && selection.profile?.id == HeadUnitProfiles.AUDI_MHI2Q_ID) {
             val fps = SettingsStore.mhi2qClusterFps
-            Text(stringResource(R.string.profile_audi_mhi2q_rate), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.profile_audi_mhi2q_rate), style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
             AdaptiveChoiceGroup(
                 options = listOf(15 to "15 FPS", 30 to "30 FPS"),
                 selected = fps, enabled = { !connected },
@@ -1517,6 +1517,18 @@ private fun HeadUnitSection(target: ProjectionTarget, connected: Boolean, onOpen
             )
             Text(stringResource(R.string.profile_audi_mhi2q_rate_hint),
                 style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text(stringResource(R.string.mhi2q_knob_title), style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+            AdaptiveChoiceGroup(
+                options = listOf(false to stringResource(R.string.mhi2q_knob_focus),
+                    true to stringResource(R.string.mhi2q_knob_zoom)),
+                selected = SettingsStore.mhi2qKnobZoom, enabled = { !connected },
+                onSelect = { zoom ->
+                    if (!HyperCarRepo.hasCurrentSession && zoom != SettingsStore.mhi2qKnobZoom) {
+                        SettingsStore.mhi2qKnobZoom = zoom
+                        SettingsRevision.bump()
+                    }
+                },
+            )
         }
         if (target == ProjectionTarget.CarPlay && selection.profile?.id == HeadUnitProfiles.AUDI_HCP3_ID) {
             val trial = SettingsStore.hcp3Trial

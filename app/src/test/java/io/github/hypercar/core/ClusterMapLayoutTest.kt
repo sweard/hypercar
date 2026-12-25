@@ -7,6 +7,29 @@ import org.junit.Test
 import java.nio.IntBuffer
 
 class ClusterMapLayoutTest {
+    @Test fun mhi2qLiftsMarkerInRealS4LayoutsAndKeepsFallbackAligned() {
+        val vc = ClusterMapLayout(DisplayRect(0, 0, 1920, 720), DisplayRect(440, 116, 1040, 392))
+        for ((w, h, top) in listOf(Triple(1024,480,90), Triple(923,432,81), Triple(651,432,121))) {
+            val normal = checkNotNull(vc.capture(w, h, false))
+            for (route in listOf(true,false)) {
+                val plan = checkNotNull(vc.capture(w, h, route, mhi2q = true))
+                assertEquals(top, plan.top)
+                assertEquals(normal.width, plan.width)
+                assertEquals(normal.height, plan.height)
+                assertTrue(plan.top > normal.top && plan.top + plan.height <= h)
+                val mirrored = checkNotNull(InstrumentMapCapture.plan(w,h,1920,720,true,
+                    topForHeight = { plan.top }) { plan.left })
+                assertEquals(plan.top, mirrored.top)
+                val fallback = checkNotNull(plan.fallback(w,h))
+                assertEquals(plan.top, checkNotNull(fallback.visibleCrop(w,h)).y)
+            }
+        }
+        assertEquals(0, vc.capture(1280,480,false,true)!!.top)
+        assertEquals(1, vc.capture(1280,481,false,true)!!.top)
+        assertNull(InstrumentMapCapture.plan(1024,480,1920,720,true,topForHeight = { 97 }))
+        assertNull(InstrumentMapCapture.plan(1024,480,1920,720,true,topForHeight = { -1 }))
+    }
+
     private val view = DisplayRect(0, 0, 1920, 900)
     private val safe = DisplayRect(514, 192, 612, 526)
     private val layout = ClusterMapLayout(view, safe)

@@ -39,8 +39,14 @@ internal class ClusterMapLayout(val view: DisplayRect, val safe: DisplayRect) {
 
     private val centerX = (safe.x - view.x + safe.width / 2f) / view.width
 
-    fun capture(width: Int, height: Int, fullscreenGuidance: Boolean): InstrumentMapCapture? =
-        InstrumentMapCapture.plan(width, height, view.width, view.height, fillBackground = true) { cropWidth ->
+    fun capture(width: Int, height: Int, fullscreenGuidance: Boolean, mhi2q: Boolean = false): InstrumentMapCapture? =
+        InstrumentMapCapture.plan(width, height, view.width, view.height, fillBackground = true,
+            topForHeight = { cropHeight ->
+                // Move the sampled rectangle down, lifting the AMap marker above the VC road strip.
+                // Preserve scale and never extend the crop past the virtual display.
+                val spare = height - cropHeight
+                if (mhi2q) minOf(spare, spare / 2 + (cropHeight * 0.11f).roundToInt()) else spare / 2
+            }) { cropWidth ->
             val spare = width - cropWidth
             // In wide UCar guidance the left panel takes roughly a quarter of the source
             // (map midpoint near x=1710 on 2736x800). Never exclude it on a card or in cruise.

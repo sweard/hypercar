@@ -183,6 +183,10 @@ object SettingsStore {
         get() = p().getString(KEY_HEAD_UNIT, null) ?: HeadUnitProfiles.AUDI_MHI2Q_ID
         set(v) = p().edit().putString(KEY_HEAD_UNIT, v).apply()
 
+    var mhi2qKnobZoom: Boolean
+        get() = p().getBoolean("mhi2q_knob_zoom", false)
+        set(value) { p().edit().putBoolean("mhi2q_knob_zoom", value).apply() }
+
     var mhi2qClusterFps: Int
         get() = if (p().getInt("mhi2q_cluster_fps", 15) == 30) 30 else 15
         set(value) {

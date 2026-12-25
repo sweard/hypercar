@@ -784,7 +784,7 @@ class SpikeShellService @JvmOverloads constructor(context: Context? = null) : IS
     }
 
     override fun captureInstrumentMap(owner: IBinder, displayId: Int, width: Int, height: Int,
-                                      areaWidth: Int, areaHeight: Int, fillBackground: Boolean, cropLeft: Int,
+                                      areaWidth: Int, areaHeight: Int, fillBackground: Boolean, cropLeft: Int, cropTop: Int,
                                       pixels: android.os.SharedMemory?): IntArray? {
         if (pixels == null) return null
         return pixels.use { memory ->
@@ -801,7 +801,7 @@ class SpikeShellService @JvmOverloads constructor(context: Context? = null) : IS
                 val name = vd.display.name
                 val provider = io.github.hypercar.carui.instrumentMapProvider(name) ?: return null
                 ShellInstrumentMap.capture(ctx, displayId, width, height, areaWidth, areaHeight, fillBackground, cropLeft, memory,
-                    provider = provider) {
+                    provider = provider, cropTop = cropTop) {
                     synchronized(lock) {
                         val size = displaySizes[displayId]
                         val actual = android.graphics.Point()

@@ -1018,6 +1018,9 @@ object CarUiCaster {
             }
             if (!MapController.fullscreenInputActive) return
             if (MapController.overlayKey(key) || CarReceiverUi.state.value.limits.blockMapApp) return
+            val direction = Mhi2qZoom.knobDirection(key)
+            if (direction != null && HyperCarRepo.mhi2qClusterFps > 0 && SettingsStore.mhi2qKnobZoom &&
+                MapPreview.queueMhi2qZoom(direction, fromKnob = true)) return
             MapController.fullscreenDisplayId
         } else {
             if (key == CarConsoleKey.BACK && MapController.cancelPendingFullscreen()) return

@@ -298,7 +298,8 @@ class ClusterMapEncoder private constructor(
         val areaHeight = layout.view.height
         val fullscreenGuidance = source.fullscreen && before.routeActive
         val beganAt = SystemClock.elapsedRealtime()
-        val plan = layout.capture(source.width, source.height, fullscreenGuidance) ?: return null
+        val plan = layout.capture(source.width, source.height, fullscreenGuidance,
+            mhi2q = source is SelfMap && HyperCarRepo.mhi2qClusterFps > 0) ?: return null
         val native = source.snapshot(plan)
         val fallback = if (native == null && source.isCurrent()) plan.fallback(source.width, source.height) else null
         val map = native ?: fallback?.let(source::snapshot) ?: return null
@@ -392,7 +393,8 @@ class ClusterMapEncoder private constructor(
         val gpu = source.gpuBridge() ?: return null
         val outSurface = caster.encoderSurface?.takeIf { it.isValid } ?: return null
         val fullscreenGuidance = source.fullscreen && before.routeActive
-        val plan = layout.capture(source.width, source.height, fullscreenGuidance) ?: return null
+        val plan = layout.capture(source.width, source.height, fullscreenGuidance,
+            mhi2q = source is SelfMap && HyperCarRepo.mhi2qClusterFps > 0) ?: return null
         val bounds = layout.view
         val scale = maxOf(bounds.width.toFloat() / plan.width, bounds.height.toFloat() / plan.height)
         val visW = bounds.width / scale

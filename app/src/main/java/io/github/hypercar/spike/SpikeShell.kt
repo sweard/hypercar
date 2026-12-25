@@ -243,7 +243,7 @@ object SpikeShell {
         val shell = service ?: return null
         return readMapPixels(plan) { memory ->
             shell.captureInstrumentMap(displayOwner, id, w, h, plan.areaWidth, plan.areaHeight,
-                plan.fillBackground, plan.left, memory)
+                plan.fillBackground, plan.left, plan.top, memory)
         }
     }
 
