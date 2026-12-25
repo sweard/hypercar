@@ -236,7 +236,8 @@ class ClusterMapEncoder private constructor(
                 x + w <= backgroundX + backgroundWidth && y + h <= backgroundY + backgroundHeight)
             DisplayRect(backgroundX, backgroundY, backgroundWidth, backgroundHeight)
         }
-        layout = ClusterMapLayout(view, safe)
+        layout = ClusterMapLayout(view, safe,
+            mhi2qSelf = card is SelfMap && HyperCarRepo.mhi2qClusterFps > 0)
         uiNight = when (uiMode) { 0 -> false; 1 -> true; else -> null }
         if (mapNight != (mapMode == 1)) pixels.reset()
         mapNight = mapMode == 1

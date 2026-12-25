@@ -1,8 +1,10 @@
 # Audi MHI2Q 适配与测试
 
-本 fork 从 [HyperCar v0.1.0.718](https://github.com/fw867/hypercar/tree/v0.1.0.718) 开始，面向运行 [luka-dev MHI2Q-2026-12-19](https://github.com/luka-dev/mib2q-carplay-rgi/releases/tag/MHI2Q-2026-12-19) 的 MHI2Q 车机。目标车型为奥迪 S4 B9。版本 0.1.0.720，应用名 HyperCar MHI2Q，包名 `io.github.hypercar.zole`。README 中的官方 APK 链接指向上游发布页。
+本 fork 从 [HyperCar v0.1.0.718](https://github.com/fw867/hypercar/tree/v0.1.0.718) 开始，面向运行 [luka-dev MHI2Q-2026-12-19](https://github.com/luka-dev/mib2q-carplay-rgi/releases/tag/MHI2Q-2026-12-19) 的 MHI2Q 车机。目标车型为奥迪 S4 B9。版本 0.1.0.721，应用名 HyperCar MHI2Q，包名 `io.github.hypercar.zole`。README 中的官方 APK 链接指向上游发布页。
 
-**0.1.0.720 需要实车复测。** 上一版的 S4 实车日志里，仪表视频流协商为 1920×720、30 FPS。20 次发送统计的帧率中位数为 1.00 FPS。自绘高德地图没有导航提示或场景变化时，旧调度会等约一秒再取下一帧。新版按所选的 15 或 30 FPS 调度，保留静态地图等待新画面的逻辑。实际帧率还取决于高德供帧、编码和车机显示。
+**0.1.0.721 待实车复测左侧小地图。** 0.1.0.720 的实车日志显示，Sport 布局把安全区移到左侧后，高德仍按全屏取景。新版仅在 MHI2Q 自绘模式识别到 luka-dev 的三档 Sport 安全区时，按左侧窗口重新取景。视频画布、全屏和 Classic 取景、帧率及滚轮逻辑保持不变。
+
+停车时用 VIEW 从全屏切到左侧小地图再切回，分别检查高德卡片和全屏导航的车标、底栏及地图边缘。Compact 档的画布仍为 1920×720。左侧安全区为 `[144, 116, 464, 392]` 时，GPU 日志应显示 `area=752x600`，切回全屏应恢复 `area=1920x720`。
 
 ## 构建
 

@@ -5,7 +5,23 @@ import io.github.hypercar.spike.InstrumentMapCapture
 import kotlin.math.roundToInt
 
 /** The background fills the view, but its focal point belongs on the instrument's visible axis. */
-internal class ClusterMapLayout(val view: DisplayRect, val safe: DisplayRect) {
+internal class ClusterMapLayout(background: DisplayRect, val safe: DisplayRect, mhi2qSelf: Boolean = false) {
+    private companion object {
+        // luka-dev altscreen_hook.c, Sport viewAreas for Standard, Balanced and Compact.
+        val sportSafe = mapOf(
+            DisplayRect(0, 0, 1440, 542) to DisplayRect(108, 88, 348, 294),
+            DisplayRect(0, 0, 1792, 672) to DisplayRect(134, 108, 432, 364),
+            DisplayRect(0, 0, 1920, 720) to DisplayRect(144, 116, 464, 392),
+        )
+    }
+
+    // Sport masks the middle of the full video canvas. With a full-width crop there
+    // is no horizontal travel to move the car into the left pane. Center the local
+    // draw area on that pane and extend it under NavStatus up to the clock row (6).
+    val view = if (mhi2qSelf && sportSafe[background] == safe) {
+        background.copy(width = safe.x * 2 + safe.width, height = (background.height * 5f / 6).roundToInt())
+    } else background
+
     private val baseSize = minOf(safe.height * .36f, safe.width * .22f)
     val compassRadius = baseSize * .42f
     private val normalHeight = minOf(baseSize, maxOf(48f, baseSize * .76f))

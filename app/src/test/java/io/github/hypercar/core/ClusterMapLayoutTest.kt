@@ -7,6 +7,53 @@ import org.junit.Test
 import java.nio.IntBuffer
 
 class ClusterMapLayoutTest {
+    @Test fun mhi2qSportKeepsCardAndGuidanceFocusInsideTheLeftPaneAtAllThreeScales() {
+        for ((canvas, pane, draw) in listOf(
+            Triple(DisplayRect(0, 0, 1440, 542), DisplayRect(108, 88, 348, 294), DisplayRect(0, 0, 564, 452)),
+            Triple(DisplayRect(0, 0, 1792, 672), DisplayRect(134, 108, 432, 364), DisplayRect(0, 0, 700, 560)),
+            Triple(DisplayRect(0, 0, 1920, 720), DisplayRect(144, 116, 464, 392), DisplayRect(0, 0, 752, 600)),
+        )) {
+            val sport = ClusterMapLayout(canvas, pane, mhi2qSelf = true)
+            assertEquals(draw, sport.view)
+            assertEquals(pane, sport.safe)
+            assertEquals(pane.y.toFloat(), sport.bannerTop, 0f)
+            for ((w, h) in listOf(1024 to 480, 923 to 432, 651 to 432)) {
+                for (guidance in listOf(false, true)) {
+                    val plan = checkNotNull(sport.capture(w, h, guidance, mhi2q = true))
+                    fun x(fraction: Float) = draw.x + (w * fraction - plan.left) * draw.width / plan.width
+                    fun y(fraction: Float) = draw.y + (h * fraction - plan.top) * draw.height / plan.height
+                    // Check both the map midpoint and the shifted focus beside a directions panel.
+                    val focus = if (guidance && w != 651) .625f else .5f
+                    assertEquals(pane.x + pane.width / 2f, x(focus), 1f)
+                    assertTrue(x(.5f) in (pane.x + 16f)..(pane.right - 16f))
+                    assertTrue(y(.6f) > sport.bannerBottom && y(.8f) < pane.bottom - 16f)
+                    val fallback = checkNotNull(plan.fallback(w, h))
+                    assertEquals(DisplayRect(plan.left, plan.top, plan.width, plan.height), fallback.visibleCrop(w, h))
+                }
+            }
+        }
+    }
+
+    @Test fun mhi2qSportSwitchRestoresFullCropAndLeavesOtherPresentationsAlone() {
+        val canvas = DisplayRect(0, 0, 1920, 720)
+        val full = DisplayRect(440, 116, 1040, 392)
+        val sport = DisplayRect(144, 116, 464, 392)
+        val classic = DisplayRect(716, 116, 480, 392)
+        fun crop(safe: DisplayRect): DisplayRect {
+            val vc = ClusterMapLayout(canvas, safe, mhi2qSelf = true)
+            val plan = checkNotNull(vc.capture(1024, 480, fullscreenGuidance = true, mhi2q = true))
+            return DisplayRect(plan.left, plan.top, plan.width, plan.height)
+        }
+        val previous = DisplayRect(0, 90, 1024, 384)
+        assertEquals(previous, crop(full))
+        assertEquals(DisplayRect(340, 0, 601, 480), crop(sport))
+        assertEquals(previous, crop(full))
+        assertEquals(previous, crop(classic))
+        assertEquals(canvas, ClusterMapLayout(canvas, sport).view)
+        assertEquals(canvas, ClusterMapLayout(canvas, sport.copy(x = 0), mhi2qSelf = true).view)
+        assertEquals(sport, ClusterMapLayout(sport, sport, mhi2qSelf = true).view)
+    }
+
     @Test fun mhi2qLiftsMarkerInRealS4LayoutsAndKeepsFallbackAligned() {
         val vc = ClusterMapLayout(DisplayRect(0, 0, 1920, 720), DisplayRect(440, 116, 1040, 392))
         for ((w, h, top) in listOf(Triple(1024,480,90), Triple(923,432,81), Triple(651,432,121))) {
