@@ -1,0 +1,28 @@
+MHI2Q.md
+  s_aea9d19d7b3d47::t_973965094a69c6 3,5-7
+app/src/main/java/io/github/hypercar/core/ClusterMapLayout.kt
+  s_aea9d19d7b3d47::t_d375e138b8c5fd 8-24
+version.properties
+  s_aea9d19d7b3d47::t_d375e138b8c5fd 5-6
+app/src/main/java/io/github/hypercar/core/ClusterMapEncoder.kt
+  s_aea9d19d7b3d47::t_d375e138b8c5fd 239-240
+app/src/test/java/io/github/hypercar/core/ClusterMapLayoutTest.kt
+  s_aea9d19d7b3d47::t_104826be50da59 10-48,50-56
+  s_aea9d19d7b3d47::t_973965094a69c6 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "487ccf0615b568b3a840d4f561ca598be597efee",
+  "prompts": {},
+  "sessions": {
+    "s_aea9d19d7b3d47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a5e7-c4d0-73e1-b0e3-be780f54f7c8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "fangjian <fangjian@wondertechlabs.com>"
+    }
+  }
+}
